@@ -118,6 +118,17 @@ function determineEligibility(isMember, riskResult, actor, teamSlug, prShapeResu
 }
 
 /**
+ * AI判定が該当すれば承認に変わり得る PR かどうかを返す。
+ * determineEligibility が AI判定の結果に関わらず承認しない PR で、呼び出し元に無駄な AI判定をさせないために使う。
+ *
+ * @param {{ eligible: boolean, isMember: boolean, isReleaseBranch: boolean, riskResult: { actionsUpdateFiles: string[] } }} params
+ * @returns {boolean}
+ */
+function isAiCandidate({ eligible, isMember, isReleaseBranch, riskResult }) {
+  return !eligible && isMember && !isReleaseBranch && riskResult.actionsUpdateFiles.length === 0;
+}
+
+/**
  * ファイル名をバッククォート付きで安全に表示する。
  */
 function escapeFilename(f) {
@@ -131,4 +142,4 @@ function formatFileList(files, limit = 10) {
   return remaining > 0 ? `${formatted} 他 ${remaining} 件` : formatted;
 }
 
-module.exports = { evaluateRisk, determineEligibility, escapeFilename, formatFileList, isActionsUpdateOnly };
+module.exports = { evaluateRisk, determineEligibility, isAiCandidate, escapeFilename, formatFileList, isActionsUpdateOnly };
