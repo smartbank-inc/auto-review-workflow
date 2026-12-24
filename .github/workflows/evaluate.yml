@@ -48,6 +48,13 @@ on:
         required: false
         default: ""
         type: string
+    outputs:
+      eligible:
+        description: "自動承認の対象と判定したか（'true'/'false'の文字列）"
+        value: ${{ jobs.evaluate.outputs.eligible }}
+      ai-candidate:
+        description: "自動承認の対象外だが、AI判定が該当すれば承認に変わり得るか（'true'/'false'の文字列）"
+        value: ${{ jobs.evaluate.outputs.ai-candidate }}
     secrets:
       app-id:
         description: "GitHub App ID"
@@ -61,6 +68,9 @@ jobs:
     # bot除外・author判定はJS側で pull_request.user.login を使用
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      eligible: ${{ steps.evaluate.outputs.eligible }}
+      ai-candidate: ${{ steps.evaluate.outputs.ai-candidate }}
     # ラベル・コメント・レビュー操作は GitHub App トークン経由で実行するため、
     # GITHUB_TOKEN の permissions は最小限に設定
     permissions:
@@ -89,6 +99,7 @@ jobs:
         run: cd .auto-review && npm ci
 
       - name: PR リスク評価・ラベル管理
+        id: evaluate
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           INPUT_CONFIG: ${{ inputs.config }}

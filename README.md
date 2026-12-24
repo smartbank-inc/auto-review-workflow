@@ -111,6 +111,29 @@ jobs:
 | `ai-verdict-category` | `""`                                                       | AI判定で該当したカテゴリ名 |
 | `ai-verdict-reason`   | `""`                                                       | AI判定の理由 |
 
+## Outputs
+
+| Output         | 説明                                        |
+| -------------- | ------------------------------------------- |
+| `eligible`     | 自動承認の対象と判定したか（`true` / `false`） |
+| `ai-candidate` | 自動承認の対象外だが、AI判定が該当すれば承認に変わり得るか（`true` / `false`） |
+
+`ai-candidate` を使うと、機械的な判定で承認されなかった PR だけを AI判定に回せます。
+PR 作成者がチーム外・スキップ対象の場合、リリースブランチ向けの場合、GitHub Actions のバージョン更新だけの
+変更を含む場合は、AI判定が該当しても承認しないため `false` になります。
+ドラフトかどうかは見ないため、必要なら呼び出し元で条件に加えてください。
+
+```yaml
+jobs:
+  mechanical:
+    uses: smartbank-inc/auto-review-workflow/.github/workflows/evaluate.yml@main
+    # ...
+  ai:
+    needs: mechanical
+    if: needs.mechanical.outputs.ai-candidate == 'true'
+    # AI で判定し、該当したら ai-verdict-* を渡して evaluate.yml をもう一度呼び出す
+```
+
 ## デフォルトルール
 
 `config` を指定しない場合、以下のプリセットで動作します:

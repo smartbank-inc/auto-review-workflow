@@ -1,7 +1,7 @@
 'use strict';
 
 const { loadConfig } = require('./config-loader');
-const { evaluateRisk, determineEligibility } = require('./risk-evaluator');
+const { evaluateRisk, determineEligibility, isAiCandidate } = require('./risk-evaluator');
 const { evaluatePrShape } = require('./pr-shape-evaluator');
 const { ensureLabel, syncLabel } = require('./label-manager');
 const { syncReview } = require('./review-manager');
@@ -24,6 +24,10 @@ async function evaluate({ github, context, core, inputs }) {
   const actor = context.payload.pull_request.user.login;
   const title = context.payload.pull_request.title;
   const baseRef = context.payload.pull_request.base.ref;
+
+  // 途中で終了・失敗しても、呼び出し元が「承認済み」「AI判定に回す」と誤解しないよう先に false を入れておく
+  core.setOutput('eligible', 'false');
+  core.setOutput('ai-candidate', 'false');
 
   // ── 0. Bot/skip actor チェック ──
   if (skipActors.includes(actor)) {
@@ -79,6 +83,8 @@ async function evaluate({ github, context, core, inputs }) {
     isMember, riskResult, actor, teamSlug, prShapeResult, isReleaseBranch, aiVerdict,
   );
 
+  const aiCandidate = isAiCandidate({ eligible, isMember, isReleaseBranch, riskResult });
+
   // ── 5. ラベル管理 ──
   await ensureLabel(github, owner, repo, labelName);
   await syncLabel(github, owner, repo, prNumber, labelName, eligible);
@@ -102,13 +108,16 @@ async function evaluate({ github, context, core, inputs }) {
     : '';
   await syncReview(github, owner, repo, prNumber, eligible, core, approvalBody);
 
+  core.setOutput('eligible', String(eligible));
+  core.setOutput('ai-candidate', String(aiCandidate));
+
   // ── 7. Job Summary ──
   const summary = buildSummary(
     eligible, actor, teamSlug, filenames, riskResult.matchedCategories, reasons, isMember, riskResult, prShapeResult, aiVerdict, eligibleVia,
   );
   await core.summary.addRaw(summary).write();
 
-  core.info(`PR #${prNumber}: eligible=${eligible}, isMember=${isMember}, isReleaseBranch=${isReleaseBranch}, prShapeRule=${prShapeResult.rule}, aiVerdictMatched=${aiVerdict.matched}, hasHighRisk=${riskResult.hasHighRisk}, allLowRisk=${riskResult.allLowRisk}, files=${filenames.length}`);
+  core.info(`PR #${prNumber}: eligible=${eligible}, aiCandidate=${aiCandidate}, isMember=${isMember}, isReleaseBranch=${isReleaseBranch}, prShapeRule=${prShapeResult.rule}, aiVerdictMatched=${aiVerdict.matched}, hasHighRisk=${riskResult.hasHighRisk}, allLowRisk=${riskResult.allLowRisk}, files=${filenames.length}`);
 }
 
 module.exports = { evaluate };

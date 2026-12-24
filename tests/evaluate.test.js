@@ -69,7 +69,10 @@ function createMockContext({ prNumber = 1, actor = 'user1', title = 'feat: somet
 }
 
 function createMockCore() {
+  const outputs = {};
   return {
+    outputs,
+    setOutput: (name, value) => { outputs[name] = value; },
     info: () => {},
     warning: () => {},
     summary: {
@@ -150,5 +153,60 @@ pr_level_low_risk_rules:
     expect(github.state.labels.has('auto-review')).toBe(false);
     expect(github.state.labels.has('auto-review:ai')).toBe(false);
     expect(github.state.removeLabelCalls).toContain('auto-review:ai');
+  });
+
+  describe('outputs', () => {
+    const appChange = [{ filename: 'app/models/user.rb', status: 'modified', additions: 1, deletions: 0 }];
+
+    async function run({ files = appChange, members = ['user1'], context = {}, inputs = {} } = {}) {
+      const github = createMockGithub({ files, members });
+      const core = createMockCore();
+      await evaluate({
+        github, context: createMockContext(context), core,
+        inputs: {
+          configString: '', teamSlug: 'developer', org: 'smartbank-inc', labelName: 'auto-review',
+          skipActors: [], releaseBaseRef: 'main',
+          aiVerdictMatched: 'false', aiVerdictCategory: '', aiVerdictReason: '',
+          ...inputs,
+        },
+      });
+      return core.outputs;
+    }
+
+    test('機械判定で承認した場合、AI判定には回さない', async () => {
+      const files = [{ filename: 'docs/guide.md', status: 'modified', additions: 1, deletions: 0 }];
+      expect(await run({ files })).toEqual({ eligible: 'true', 'ai-candidate': 'false' });
+    });
+
+    test('高リスクパスで承認しなかった場合、AI判定に回す', async () => {
+      expect(await run()).toEqual({ eligible: 'false', 'ai-candidate': 'true' });
+    });
+
+    test('AI判定で承認した場合、もう一度AI判定には回さない', async () => {
+      const inputs = { aiVerdictMatched: 'true', aiVerdictCategory: 'c', aiVerdictReason: 'r' };
+      expect(await run({ inputs })).toEqual({ eligible: 'true', 'ai-candidate': 'false' });
+    });
+
+    test.each([
+      ['チーム外の作成者', { members: [] }],
+      ['リリースブランチ向け', { context: { baseRef: 'main' } }],
+      ['スキップ対象の作成者', { inputs: { skipActors: ['user1'] } }],
+      ['GitHub Actions のバージョン更新だけの変更を含む', {
+        files: [...appChange, {
+          filename: '.github/workflows/ci.yml', status: 'modified', additions: 1, deletions: 1,
+          patch: '@@ -1 +1 @@\n-      - uses: actions/checkout@v1\n+      - uses: actions/checkout@v2',
+        }],
+        inputs: { configString: `
+high_risk_patterns:
+  - ^app/
+low_risk_patterns:
+  - pattern: ^\\.github/workflows/
+    label: GitHub Actions ワークフロー
+    actions_update_excluded: true
+` },
+      }],
+    ])('%sの場合、AI判定に回さない', async (_name, options) => {
+      expect(await run(options)).toEqual({ eligible: 'false', 'ai-candidate': 'false' });
+    });
   });
 });
